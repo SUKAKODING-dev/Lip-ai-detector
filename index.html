@@ -1,0 +1,245 @@
+# Lip-ai-detector
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lip AI Detector</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#0b1020;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:22px;background:#121b32;
+ border-bottom:1px solid #263650;
+}
+.brand{color:#42d9ff;font-weight:bold;letter-spacing:2px}
+h1{font-size:27px;margin:18px 0 5px}
+p{color:#91a6c7}
+main{max-width:850px;margin:auto;padding:20px}
+.panel{
+ background:#17243b;border:1px solid #283957;
+ border-radius:18px;padding:17px;margin-bottom:17px;
+}
+.camera{
+ background:#080f1d;border-radius:13px;
+ overflow:hidden;position:relative;
+}
+video{width:100%;display:block;transform:scaleX(-1)}
+button{
+ border:0;padding:14px;border-radius:10px;
+ font-weight:bold;cursor:pointer;
+}
+.start{background:#08a9e8;color:white;flex:1}
+.stop{background:#35445d;color:white;flex:1}
+.actions{display:flex;gap:10px;margin-top:14px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{
+ background:#17243b;border-radius:15px;
+ padding:18px;border:1px solid #283957;
+}
+.number{font-size:27px;color:#42d9ff;font-weight:bold}
+.label{font-size:13px;color:#91a6c7}
+.status{color:#42d9ff;font-weight:bold}
+.bar{
+ background:#34445e;height:9px;
+ border-radius:20px;overflow:hidden;
+}
+.fill{
+ width:0%;height:100%;background:#42d9ff;
+ transition:width .2s;
+}
+footer{text-align:center;color:#7285a4;padding:25px}
+#error{color:#ff8585;font-size:13px}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="brand">◈ LIP AI DETECTOR</div>
+ <h1>Movement Analysis</h1>
+ <p>Real-time facial movement monitoring</p>
+</header>
+
+<main>
+ <section class="panel">
+  <h3>◉ LIVE CAMERA</h3>
+  <div class="camera">
+   <video id="video" autoplay muted playsinline></video>
+  </div>
+  <div class="actions">
+   <button class="start" id="start">START CAMERA</button>
+   <button class="stop" id="stop" disabled>STOP</button>
+  </div>
+  <p id="error"></p>
+ </section>
+
+ <section class="stats">
+  <div class="stat">
+   <div class="number" id="face">--</div>
+   <div class="label">FACE DETECTION</div>
+  </div>
+  <div class="stat">
+   <div class="number" id="count">0</div>
+   <div class="label">LIP MOVEMENTS</div>
+  </div>
+ </section>
+
+ <section class="panel" style="margin-top:17px">
+  <h3>ACTIVITY MONITOR</h3>
+  <p class="status" id="status">Waiting for camera...</p>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <p id="mouth">Waiting for detection</p>
+ </section>
+
+ <section class="panel">
+  <h3>PRIVACY</h3>
+  <p>Video is processed locally in your browser.
+  No audio recording or conversation transcription.</p>
+ </section>
+</main>
+
+<footer>LIP AI DETECTOR • 2026</footer>
+
+<script>
+const video=document.getElementById("video");
+const start=document.getElementById("start");
+const stop=document.getElementById("stop");
+
+let stream=null,mesh=null,running=false;
+let previous=null,count=0,busy=false;
+let lastChange=0;
+
+function showError(message){
+ document.getElementById("error").textContent=message;
+}
+
+async function startCamera(){
+ if(running)return;
+ showError("");
+
+ try{
+  if(!navigator.mediaDevices?.getUserMedia){
+   throw new Error("Gunakan HTTPS atau localhost.");
+  }
+
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:false,
+   video:{facingMode:"user"}
+  });
+
+  video.srcObject=stream;
+  await video.play();
+
+  if(typeof FaceMesh==="undefined"){
+   throw new Error("MediaPipe gagal dimuat. Periksa internet.");
+  }
+
+  mesh=new FaceMesh({
+   locateFile:file=>
+   "https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/"+file
+  });
+
+  mesh.setOptions({
+   maxNumFaces:1,
+   refineLandmarks:true,
+   minDetectionConfidence:.5,
+   minTrackingConfidence:.5
+  });
+
+  mesh.onResults(results=>{
+   if(!running)return;
+
+   const faces=results.multiFaceLandmarks;
+
+   if(!faces||!faces.length){
+    document.getElementById("face").textContent="NO";
+    document.getElementById("status").textContent="No face detected";
+    previous=null;
+    return;
+   }
+
+   const f=faces[0];
+   const d=Math.hypot(
+    f[13].x-f[14].x,
+    f[13].y-f[14].y
+   );
+
+   document.getElementById("face").textContent="YES";
+
+   if(previous!==null){
+    const change=Math.abs(d-previous);
+    const active=change>.008;
+
+    document.getElementById("status").textContent=
+     active?"Movement detected":"Stable";
+
+    document.getElementById("mouth").textContent=
+     active?"Lip movement detected":"No significant movement";
+
+    document.getElementById("fill").style.width=
+     Math.min(100,change*5000)+"%";
+
+    if(active&&Date.now()-lastChange>700){
+     count++;
+     lastChange=Date.now();
+     document.getElementById("count").textContent=count;
+    }
+   }
+   previous=d;
+  });
+
+  running=true;
+  start.disabled=true;
+  stop.disabled=false;
+  document.getElementById("status").textContent="Camera active";
+  loop();
+
+ }catch(e){
+  showError("Camera error: "+e.message);
+  stopCamera();
+ }
+}
+
+async function loop(){
+ if(!running)return;
+
+ if(!busy&&video.readyState>=2){
+  busy=true;
+  try{
+   await mesh.send({image:video});
+  }catch(e){
+   showError("Detection error: "+e.message);
+  }
+  busy=false;
+ }
+ if(running)requestAnimationFrame(loop);
+}
+
+function stopCamera(){
+ running=false;
+ if(stream){
+  stream.getTracks().forEach(t=>t.stop());
+  stream=null;
+ }
+ video.srcObject=null;
+ previous=null;
+ busy=false;
+ start.disabled=false;
+ stop.disabled=true;
+
+ document.getElementById("face").textContent="--";
+ document.getElementById("status").textContent="Camera stopped";
+ document.getElementById("mouth").textContent="Waiting for detection";
+ document.getElementById("fill").style.width="0%";
+}
+
+start.onclick=startCamera;
+stop.onclick=stopCamera;
+</script>
+</body>
+</html>
